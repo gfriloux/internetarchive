@@ -73,9 +73,15 @@ server fails mid-transfer the next one is tried from scratch, so `read` may go b
 
 ## Changelog
 
-### 0.4.0 (planned)
+### 0.5.0 (planned)
 
 - Torrent download support via `DownloadMethod::Torrent`.
+
+### 0.4.0 — Breaking change
+
+- **`reqwest` moved from 0.11 to 0.12.** The error variants that carry a `reqwest::Error`
+  now carry the 0.12 type, so a caller that names that type must depend on `reqwest` 0.12
+  as well. No function or type of this crate changes, and HTTP/2 stays enabled.
 
 ### 0.3.0
 
