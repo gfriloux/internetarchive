@@ -1,7 +1,17 @@
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
-use std::path::PathBuf;
+use std::{io::Read, path::PathBuf};
 use urlencoding::encode;
+
+/// Largest metadata (JSON) answer `Metadata::get` accepts: 64 MiB.
+///
+/// Only the metadata answer is capped, never file downloads. A typical item is a few KiB
+/// (`QuakeIiiArenaDemo`, 7 files: 3.5 KiB) and one file entry weighs about 0.4 to 0.5 KiB,
+/// so an item with 100 000 files is around 50 MiB. 64 MiB leaves room for such items
+/// while still bounding the memory a hostile or broken server can make us allocate.
+pub const MAX_METADATA_BYTES: u64 = 64 * 1024 * 1024;
+
+const METADATA_BASE_URL: &str = "https://archive.org/metadata";
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct MetadataFile {
@@ -47,6 +57,16 @@ pub enum Error {
     source: reqwest::Error,
   },
 
+  #[snafu(display("Failed to read the response from {}: {}", url, source))]
+  TransferFailed { url: String, source: std::io::Error },
+
+  #[snafu(display(
+    "Metadata response from {} is larger than the {} bytes limit",
+    url,
+    limit
+  ))]
+  ResponseTooLarge { url: String, limit: u64 },
+
   #[snafu(display("Failed to read received data: {}", source))]
   ParseFailed { source: serde_json::Error },
   #[snafu(display("Failed find file: {}", filename))]
@@ -56,9 +76,17 @@ pub enum Error {
 type Result<T, E = Error> = std::result::Result<T, E>;
 
 impl Metadata {
+  /// Fetches the metadata of `item`.
+  ///
+  /// An answer larger than [`MAX_METADATA_BYTES`] is refused with
+  /// [`Error::ResponseTooLarge`] instead of being buffered.
   pub fn get(item: &str) -> Result<Metadata> {
+    Self::get_from(METADATA_BASE_URL, item, MAX_METADATA_BYTES)
+  }
+
+  fn get_from(base_url: &str, item: &str, max_bytes: u64) -> Result<Metadata> {
     let client = reqwest::blocking::Client::new();
-    let url = format!("https://archive.org/metadata/{}", item);
+    let url = format!("{}/{}", base_url, item);
     let res = client
       .get(&url)
       .send()
@@ -66,10 +94,26 @@ impl Metadata {
       .context(DownloadFailedSnafu {
         filename: PathBuf::from(&url),
       })?;
-    let s = res.text().context(DownloadFailedSnafu {
-      filename: PathBuf::from(&url),
-    })?;
-    let mut metadata: Metadata = serde_json::from_str(&s).context(ParseFailedSnafu)?;
+    if res.content_length().is_some_and(|len| len > max_bytes) {
+      return Err(Error::ResponseTooLarge {
+        url,
+        limit: max_bytes,
+      });
+    }
+    // The announced length can be absent or false: bound the read itself, one byte past the
+    // limit being enough to tell that the body is too large.
+    let mut body = Vec::new();
+    res
+      .take(max_bytes + 1)
+      .read_to_end(&mut body)
+      .context(TransferFailedSnafu { url: url.clone() })?;
+    if body.len() as u64 > max_bytes {
+      return Err(Error::ResponseTooLarge {
+        url,
+        limit: max_bytes,
+      });
+    }
+    let mut metadata: Metadata = serde_json::from_slice(&body).context(ParseFailedSnafu)?;
     metadata.item = item.to_string();
     Ok(metadata)
   }
@@ -110,6 +154,74 @@ impl Metadata {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::{
+    io::Write,
+    net::{TcpListener, TcpStream},
+    thread,
+  };
+
+  /// Serves `body` once over plain HTTP on localhost, with or without `Content-Length`,
+  /// and returns the base URL to use with `get_from`.
+  fn serve_once(body: Vec<u8>, announce_length: bool) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+      let (mut stream, _) = listener.accept().unwrap();
+      drain_request(&mut stream);
+      let head = if announce_length {
+        format!(
+          "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+          body.len()
+        )
+      } else {
+        "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_string()
+      };
+      // The client may hang up as soon as it sees the limit exceeded.
+      let _ = stream.write_all(head.as_bytes());
+      let _ = stream.write_all(&body);
+    });
+    format!("http://{}/metadata", addr)
+  }
+
+  fn drain_request(stream: &mut TcpStream) {
+    let mut seen = Vec::new();
+    let mut byte = [0u8; 1];
+    while !seen.ends_with(b"\r\n\r\n") {
+      if stream.read(&mut byte).unwrap() == 0 {
+        break;
+      }
+      seen.push(byte[0]);
+    }
+  }
+
+  const SMALL_ITEM: &str = r#"{"created":1,"d1":"d1.example","d2":"d2.example","dir":"/1/items/x",
+    "files":[],"files_count":0,"item_last_updated":1,"item_size":0,
+    "metadata":{"mediatype":"software","title":"x"},"server":"d1.example","uniq":1,
+    "workable_servers":[]}"#;
+
+  #[test]
+  fn body_within_limit_is_parsed() {
+    for announce in [true, false] {
+      let base = serve_once(SMALL_ITEM.as_bytes().to_vec(), announce);
+      let metadata = Metadata::get_from(&base, "x", SMALL_ITEM.len() as u64).unwrap();
+      assert_eq!(metadata.item, "x");
+    }
+  }
+
+  #[test]
+  fn announced_oversized_body_is_refused() {
+    let base = serve_once(SMALL_ITEM.as_bytes().to_vec(), true);
+    let err = Metadata::get_from(&base, "x", SMALL_ITEM.len() as u64 - 1).unwrap_err();
+    assert!(matches!(err, Error::ResponseTooLarge { .. }), "{err}");
+  }
+
+  #[test]
+  fn unannounced_oversized_body_is_refused() {
+    let base = serve_once(SMALL_ITEM.as_bytes().to_vec(), false);
+    let err = Metadata::get_from(&base, "x", SMALL_ITEM.len() as u64 - 1).unwrap_err();
+    assert!(matches!(err, Error::ResponseTooLarge { .. }), "{err}");
+    assert!(err.to_string().contains("larger than"), "{err}");
+  }
 
   #[test]
   fn it_works() {
