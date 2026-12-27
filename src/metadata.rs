@@ -13,6 +13,11 @@ pub const MAX_METADATA_BYTES: u64 = 64 * 1024 * 1024;
 
 const METADATA_BASE_URL: &str = "https://archive.org/metadata";
 
+/// A file of an item, as announced by archive.org.
+///
+/// `name` comes from the archive.org API and is not sanitized: callers must validate it
+/// (reject `..`, absolute paths and path separators) before building a path or a command
+/// from it.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct MetadataFile {
   pub name: String,
