@@ -67,6 +67,10 @@ pub enum Error {
   ))]
   ResponseTooLarge { url: String, limit: u64 },
 
+  /// archive.org answers that the item exists but is not readable (`"is_dark": true`).
+  #[snafu(display("Item {} is restricted (dark): its files are not available", item))]
+  ItemRestricted { item: String },
+
   #[snafu(display("Failed to read received data: {}", source))]
   ParseFailed { source: serde_json::Error },
   #[snafu(display("Failed find file: {}", filename))]
@@ -74,6 +78,17 @@ pub enum Error {
 }
 
 type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Whether the answer is the reduced shape archive.org gives for a dark item.
+/// A body that is not even valid JSON is left to the regular parse error.
+fn is_dark(body: &[u8]) -> bool {
+  #[derive(Deserialize)]
+  struct Probe {
+    #[serde(default)]
+    is_dark: bool,
+  }
+  serde_json::from_slice::<Probe>(body).is_ok_and(|probe| probe.is_dark)
+}
 
 impl Metadata {
   /// Fetches the metadata of `item`.
@@ -111,6 +126,11 @@ impl Metadata {
       return Err(Error::ResponseTooLarge {
         url,
         limit: max_bytes,
+      });
+    }
+    if is_dark(&body) {
+      return Err(Error::ItemRestricted {
+        item: item.to_string(),
       });
     }
     let mut metadata: Metadata = serde_json::from_slice(&body).context(ParseFailedSnafu)?;
@@ -240,5 +260,25 @@ mod tests {
       url,
       "https://archive.org/download/QuakeIiiArenaDemo/QuakeIiiArenaDemo_archive.torrent"
     );
+  }
+
+  #[test]
+  fn dark_item_is_a_distinct_error() {
+    let dark = r#"{"created":1,"d1":"","d2":"","dir":"","is_dark":true,
+      "metadata":{"identifier":"x"}}"#;
+    let base = serve_once(dark.as_bytes().to_vec(), true);
+    let err = Metadata::get_from(&base, "x", MAX_METADATA_BYTES).unwrap_err();
+    assert!(
+      matches!(&err, Error::ItemRestricted { item } if item == "x"),
+      "{err}"
+    );
+  }
+
+  #[test]
+  fn is_dark_false_is_not_restricted() {
+    assert!(!is_dark(SMALL_ITEM.as_bytes()));
+    assert!(!is_dark(br#"{"is_dark":false}"#));
+    assert!(!is_dark(b"not json"));
+    assert!(is_dark(br#"{"is_dark":true}"#));
   }
 }
