@@ -281,4 +281,121 @@ mod tests {
     assert!(!is_dark(b"not json"));
     assert!(is_dark(br#"{"is_dark":true}"#));
   }
+
+  // Offline tests: `fixtures/QuakeIiiArenaDemo.json` is a recorded answer of the metadata
+  // endpoint (only the unused `reviews` key was removed).
+
+  const QUAKE: &str = include_str!("fixtures/QuakeIiiArenaDemo.json");
+
+  fn quake() -> Metadata {
+    let mut metadata: Metadata = serde_json::from_str(QUAKE).unwrap();
+    metadata.item = "QuakeIiiArenaDemo".to_string();
+    metadata
+  }
+
+  #[test]
+  fn recorded_answer_is_parsed() {
+    let metadata = quake();
+    assert_eq!(metadata.files.len(), 7);
+    assert_eq!(metadata.files_count, 7);
+    assert_eq!(metadata.dir, "/18/items/QuakeIiiArenaDemo");
+    assert_eq!(metadata.metadata.mediatype, "software");
+    let exe = metadata
+      .files
+      .iter()
+      .find(|f| f.name == "Q3ADemo.exe")
+      .unwrap();
+    assert_eq!(exe.size.as_deref(), Some("48907862"));
+    assert_eq!(
+      exe.sha1.as_deref(),
+      Some("95fb0e8f595506dd30b57635db151f2e0762be02")
+    );
+    // Entries without checksum or size must still parse.
+    let xml = metadata
+      .files
+      .iter()
+      .find(|f| f.name == "QuakeIiiArenaDemo_files.xml")
+      .unwrap();
+    assert!(xml.sha1.is_none() && xml.size.is_none());
+  }
+
+  #[test]
+  fn get_from_serves_the_recorded_answer() {
+    let base = serve_once(QUAKE.as_bytes().to_vec(), true);
+    let metadata = Metadata::get_from(&base, "QuakeIiiArenaDemo", MAX_METADATA_BYTES).unwrap();
+    assert_eq!(metadata.item, "QuakeIiiArenaDemo");
+    assert!(metadata.file_exists("Q3ADemo.exe"));
+  }
+
+  #[test]
+  fn torrent_link_is_built_from_the_item() {
+    assert_eq!(
+      quake().torrent_url(),
+      "https://archive.org/download/QuakeIiiArenaDemo/QuakeIiiArenaDemo_archive.torrent"
+    );
+  }
+
+  #[test]
+  fn file_urls_lists_d1_then_d2_without_duplicates() {
+    assert_eq!(
+      quake().file_urls("Q3ADemo.exe").unwrap(),
+      vec![
+        "https://ia600105.us.archive.org/18/items/QuakeIiiArenaDemo/Q3ADemo.exe",
+        "https://ia800105.us.archive.org/18/items/QuakeIiiArenaDemo/Q3ADemo.exe",
+      ]
+    );
+  }
+
+  #[test]
+  fn file_urls_appends_extra_servers_and_encodes_the_name() {
+    let mut metadata = quake();
+    metadata.files[0].name = "a b/c#d.zip".to_string();
+    metadata.workable_servers = vec![
+      "ia600105.us.archive.org".to_string(),
+      "dn1.example".to_string(),
+    ];
+    assert_eq!(
+      metadata.file_urls("a b/c#d.zip").unwrap(),
+      vec![
+        "https://ia600105.us.archive.org/18/items/QuakeIiiArenaDemo/a%20b%2Fc%23d.zip",
+        "https://ia800105.us.archive.org/18/items/QuakeIiiArenaDemo/a%20b%2Fc%23d.zip",
+        "https://dn1.example/18/items/QuakeIiiArenaDemo/a%20b%2Fc%23d.zip",
+      ]
+    );
+  }
+
+  #[test]
+  fn unknown_file_is_reported() {
+    let metadata = quake();
+    assert!(!metadata.file_exists("nope.bin"));
+    assert!(
+      matches!(metadata.file_urls("nope.bin"), Err(Error::FileNotFound { filename }) if filename == "nope.bin")
+    );
+  }
+
+  #[test]
+  fn malformed_answers_give_parse_failed() {
+    let truncated = &QUAKE[..QUAKE.len() / 2];
+    // `{}` is what archive.org really answers (HTTP 200) for an item that does not exist.
+    for body in [truncated, "{}", "not json", "[]"] {
+      let base = serve_once(body.as_bytes().to_vec(), true);
+      let err = Metadata::get_from(&base, "x", MAX_METADATA_BYTES).unwrap_err();
+      assert!(matches!(err, Error::ParseFailed { .. }), "{body:?}: {err}");
+    }
+  }
+
+  #[test]
+  fn http_error_gives_download_failed() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+      let (mut stream, _) = listener.accept().unwrap();
+      drain_request(&mut stream);
+      let _ = stream.write_all(
+        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+      );
+    });
+    let err = Metadata::get_from(&format!("http://{}/metadata", addr), "x", 1024).unwrap_err();
+    assert!(matches!(err, Error::DownloadFailed { .. }), "{err}");
+  }
 }

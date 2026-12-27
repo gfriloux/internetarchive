@@ -178,6 +178,19 @@ mod tests {
   use crate::metadata::Metadata;
   use std::env::temp_dir;
 
+  fn quake() -> Metadata {
+    let mut metadata: Metadata =
+      serde_json::from_str(include_str!("fixtures/QuakeIiiArenaDemo.json")).unwrap();
+    metadata.item = "QuakeIiiArenaDemo".to_string();
+    metadata
+  }
+
+  fn temp_file(name: &str, content: &[u8]) -> PathBuf {
+    let path = temp_dir().join(format!("internet_archive-{}-{}", std::process::id(), name));
+    std::fs::write(&path, content).unwrap();
+    path
+  }
+
   #[test]
   fn fetch_and_verify() {
     let metadata = Metadata::get("QuakeIiiArenaDemo").unwrap();
@@ -216,5 +229,94 @@ mod tests {
     }
 
     download.verify_sha1(&dest).unwrap();
+  }
+
+  #[test]
+  fn new_reports_an_unknown_file() {
+    let metadata = quake();
+    assert!(matches!(
+      Download::new(&metadata, "nope.bin"),
+      Err(Error::FileNotFound { filename }) if filename == "nope.bin"
+    ));
+  }
+
+  #[test]
+  fn size_comes_from_the_metadata() {
+    let metadata = quake();
+    assert_eq!(
+      Download::new(&metadata, "Q3ADemo.exe").unwrap().size(),
+      Some(48907862)
+    );
+    assert_eq!(
+      Download::new(&metadata, "QuakeIiiArenaDemo_files.xml")
+        .unwrap()
+        .size(),
+      None
+    );
+  }
+
+  #[test]
+  fn verify_sha1_accepts_the_right_content() {
+    let mut metadata = quake();
+    // sha1("hello") ; the fixture hash is replaced to match a small local file.
+    metadata.files[0].sha1 = Some("aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d".to_string());
+    let path = temp_file("ok", b"hello");
+    let result = Download::new(&metadata, "Q3ADemo.exe")
+      .unwrap()
+      .verify_sha1(&path);
+    std::fs::remove_file(&path).unwrap();
+    result.unwrap();
+  }
+
+  #[test]
+  fn verify_sha1_detects_a_mismatch() {
+    let metadata = quake();
+    let path = temp_file("mismatch", b"hello");
+    let result = Download::new(&metadata, "Q3ADemo.exe")
+      .unwrap()
+      .verify_sha1(&path);
+    std::fs::remove_file(&path).unwrap();
+    match result {
+      Err(Error::ChecksumMismatch { expected, got }) => {
+        assert_eq!(expected, "95fb0e8f595506dd30b57635db151f2e0762be02");
+        assert_eq!(got, "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
+      }
+      other => panic!("expected ChecksumMismatch, got {:?}", other),
+    }
+  }
+
+  #[test]
+  fn verify_sha1_needs_a_checksum() {
+    let metadata = quake();
+    let path = temp_file("missing", b"hello");
+    let result = Download::new(&metadata, "QuakeIiiArenaDemo_files.xml")
+      .unwrap()
+      .verify_sha1(&path);
+    std::fs::remove_file(&path).unwrap();
+    assert!(matches!(result, Err(Error::ChecksumMissing { .. })));
+  }
+
+  #[test]
+  fn verify_sha1_reports_a_missing_local_file() {
+    let metadata = quake();
+    let path = temp_dir().join("internet_archive-does-not-exist");
+    assert!(matches!(
+      Download::new(&metadata, "Q3ADemo.exe")
+        .unwrap()
+        .verify_sha1(&path),
+      Err(Error::Io { .. })
+    ));
+  }
+
+  #[test]
+  fn torrent_method_is_not_implemented() {
+    let metadata = quake();
+    let dest = temp_dir().join("internet_archive-torrent");
+    assert!(matches!(
+      Download::new(&metadata, "Q3ADemo.exe")
+        .unwrap()
+        .fetch(&dest, DownloadMethod::Torrent),
+      Err(Error::NotImplemented)
+    ));
   }
 }
