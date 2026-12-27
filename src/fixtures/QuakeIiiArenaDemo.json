@@ -1,0 +1,119 @@
+{
+ "alternate_locations": {
+  "servers": [
+   {
+    "dir": "/0/items/QuakeIiiArenaDemo",
+    "server": "dn710607.ca.archive.org"
+   }
+  ],
+  "workable": [
+   {
+    "dir": "/0/items/QuakeIiiArenaDemo",
+    "server": "dn710607.ca.archive.org"
+   }
+  ]
+ },
+ "created": 1798361435,
+ "d1": "ia600105.us.archive.org",
+ "d2": "ia800105.us.archive.org",
+ "dir": "/18/items/QuakeIiiArenaDemo",
+ "files": [
+  {
+   "crc32": "53810021",
+   "format": "Windows Executable",
+   "md5": "044b6b00452ef34b2598834166f8f45a",
+   "mtime": "1333409328",
+   "name": "Q3ADemo.exe",
+   "sha1": "95fb0e8f595506dd30b57635db151f2e0762be02",
+   "size": "48907862",
+   "source": "original"
+  },
+  {
+   "format": "Metadata",
+   "md5": "ef8b62e9e59260899ee06854e52097d6",
+   "name": "QuakeIiiArenaDemo_files.xml",
+   "source": "original",
+   "summation": "md5"
+  },
+  {
+   "crc32": "668dc70e",
+   "format": "Metadata",
+   "md5": "0b89f2ec69f8166c45056c3f88a2d8df",
+   "mtime": "1463465572",
+   "name": "QuakeIiiArenaDemo_meta.xml",
+   "sha1": "4af4eb7e7123541a7ae5fcb73d79dbcb22818c27",
+   "size": "1215",
+   "source": "original"
+  },
+  {
+   "crc32": "33bf08dd",
+   "format": "Metadata",
+   "md5": "2866ab1868bdfe424d55695b0a9dd33e",
+   "mtime": "1798359228",
+   "name": "QuakeIiiArenaDemo_reviews.xml",
+   "sha1": "a98ba442358edc2b97fd46ed603fe5413c52e6b3",
+   "size": "972",
+   "source": "original"
+  },
+  {
+   "crc32": "fa54e07f",
+   "format": "Item Tile",
+   "md5": "1772a6d7dcb6c88c6727767cd386d227",
+   "mtime": "1796195019",
+   "name": "__ia_thumb.jpg",
+   "rotation": "0",
+   "sha1": "12a2ca29ea5db7eb85f30cdb77417524b1999383",
+   "size": "11570",
+   "source": "original"
+  },
+  {
+   "crc32": "6becc3c8",
+   "format": "JPEG",
+   "md5": "8e857c4b097c01b5606f7a22a10da314",
+   "mtime": "1333409328",
+   "name": "q3ademo.jpeg",
+   "rotation": "0",
+   "sha1": "a8c4b120b2ffc760774bbf63660a22db36ccf316",
+   "size": "37439",
+   "source": "original"
+  },
+  {
+   "crc32": "96ca2101",
+   "format": "JPEG Thumb",
+   "md5": "88bb01ddc0a29ce1536c0b2362992e37",
+   "mtime": "1333409718",
+   "name": "q3ademo_thumb.jpg",
+   "original": "q3ademo.jpeg",
+   "sha1": "d974c307c3ab8d635556dd59f8972c87ad281d56",
+   "size": "5412",
+   "source": "derivative"
+  }
+ ],
+ "files_count": 7,
+ "item_last_updated": 1798359229,
+ "item_size": 48964470,
+ "metadata": {
+  "addeddate": "2012-04-02 23:35:01",
+  "backup_location": "ia903801_6",
+  "collection": "classicpcgames",
+  "creator": "id Software",
+  "curation": "[curator]validator@archive.org[/curator][date]20140407232914[/date][comment]checked for malware[/comment]",
+  "date": "1999",
+  "description": "Welcome to the Arena, where high-ranking warriors are transformed into spineless mush. Abandoning every ounce of common sense and any trace of doubt, you lunge onto a stage of harrowing landscapes and veiled abysses. Your new environment rejects you with lava pits and atmospheric hazards as legions of foes surround you, testing the gut reaction that brought you here in the first place. Your new mantra: Fight or be finished. ",
+  "identifier": "QuakeIiiArenaDemo",
+  "mediatype": "software",
+  "noarchivetorrent": "true",
+  "publicdate": "2012-04-02 23:35:25",
+  "publisher": "Activision",
+  "subject": "Windows games; Vintage computer games; Action games",
+  "title": "Quake III: Arena Demo",
+  "uploader": "swizzle@demu.org",
+  "year": "1999"
+ },
+ "server": "ia600105.us.archive.org",
+ "uniq": 1853196357,
+ "workable_servers": [
+  "ia600105.us.archive.org",
+  "ia800105.us.archive.org"
+ ]
+}
