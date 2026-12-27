@@ -71,6 +71,15 @@ download.fetch_with_progress(dest, DownloadMethod::Https, |read, total| {
 The callback runs on the calling thread, inside the transfer loop — keep it short. If a
 server fails mid-transfer the next one is tried from scratch, so `read` may go back to 0.
 
+### File names are untrusted
+
+File names (`MetadataFile::name`, and the `filename` you give to `Download::new` and
+`file_urls`) come verbatim from archive.org and are not sanitized by this crate. A name
+may contain `../`, an absolute path, embedded separators or characters that are special
+to a shell. Validate or sanitize it yourself before using it in a filesystem path
+(for instance `dest_dir.join(name)`) or in a command line. This crate never picks the
+destination for you: `fetch` writes exactly where you tell it to.
+
 ## Changelog
 
 ### 0.5.0 (planned)

@@ -4,6 +4,11 @@ use std::path::PathBuf;
 use urlencoding::encode;
 
 #[derive(Serialize, Deserialize, Debug)]
+/// A file of an item, as announced by archive.org.
+///
+/// `name` comes from the archive.org API and is not sanitized: callers must validate it
+/// (reject `..`, absolute paths and path separators) before building a path or a command
+/// from it.
 pub struct MetadataFile {
   pub name: String,
   pub source: String,
